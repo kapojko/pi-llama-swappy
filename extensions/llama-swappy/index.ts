@@ -394,7 +394,10 @@ function formatSampleSummary(s: MonitorSample): string {
       s.gpus
         .map((g) => {
           const p: string[] = [];
-          if (g.tempC !== undefined) p.push(fmtTemp(g.tempC));
+          const temps = [g.tempC, g.junctionTempC, g.memTempC].filter(
+            (t): t is number => t !== undefined,
+          );
+          if (temps.length) p.push(`${temps.map((t) => Math.round(t)).join("/")}°C`);
           if (g.utilPct !== undefined) p.push(`${Math.round(g.utilPct)}%`);
           if (g.vramUsedMiB !== undefined) p.push(`${fmtGiB(g.vramUsedMiB)} GiB VRAM`);
           if (g.powerW !== undefined) p.push(`${Math.round(g.powerW)} W`);
