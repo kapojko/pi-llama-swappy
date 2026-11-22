@@ -16,6 +16,25 @@ import fs from "node:fs";
 
 /** The implicit, always-registered main provider. */
 export const PROVIDER_ID = "llama-swappy";
+
+/** llama-swappy's control-plane paths (served at the server root, not under /v1). */
+export const INFO_PATH = "/llama-swappy/info";
+export const UNLOAD_PATH = "/llama-swappy/unload";
+export const MONITOR_PATH = "/llama-swappy/monitor";
+
+/** Catalog/control URL: these endpoints live at the server root, not under /v1. */
+export function controlUrl(endpoint: string, path: string): string {
+  return `${endpoint.replace(/\/v1$/, "")}${path}`;
+}
+
+/** Hard cap for control requests, so a black-holed connection cannot hang the UI. */
+export const REQUEST_TIMEOUT_MS = 15_000;
+
+/** Combine a caller signal with a timeout for one request. */
+export function requestSignal(signal: AbortSignal): AbortSignal {
+  return AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]);
+}
+
 const CONFIG_FILE = "llama-swappy.json";
 /** Display/selector names that may not be used for extra instances. */
 export const RESERVED_NAMES = new Set(["main", "all"]);

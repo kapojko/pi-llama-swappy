@@ -19,7 +19,7 @@ provider:
 
   ```
   /llama-swappy providers  # manage instances (add, delete, inspect)
-  /llama-swappy list       # model catalog (● = loaded, vision = accepts images)
+  /llama-swappy list       # model catalog (● = loaded, ✕ = disabled, vision = accepts images)
   /llama-swappy info       # server version, loaded model, poweroff state, selected Pi model
   /llama-swappy monitor    # hardware status: GPU, CPU, RAM, NVMe
   /llama-swappy unload     # unload the loaded model to free VRAM
@@ -30,16 +30,25 @@ provider:
   using the same credentials as model traffic. `unload` reports which
   model was stopped, or that none was loaded.
 
-  `monitor` shows the server's hardware heartbeat (requires llama-swappy
-  ≥ 1.5, and a `monitor` section enabled in its config; otherwise it
-  reports that monitoring is disabled or that the server predates the
-  endpoint). Per GPU it lists temperatures (NVIDIA: one sensor; AMD: edge,
-  junction and memory), utilization, VRAM used/total, power, fan, and the
-  core/memory clock current/max pairs — the throttle witness — followed by
-  CPU, RAM and per-NVMe temperature/throughput, plus a 1-minute average
-  and, when llama-swappy's `monitor.logDir` logging is configured,
-  today's and this week's maxima. Fields the platform or driver does not
-  provide are omitted.
+  `monitor` shows the server's hardware heartbeat as a table (requires
+  llama-swappy ≥ 1.5, and a `monitor` section enabled in its config;
+  otherwise it reports that monitoring is disabled or that the server
+  predates the endpoint). Rows are metrics grouped into device sections
+  (per GPU, CPU, RAM, per-NVMe drive); columns are the current sample, the
+  1-minute average, and — when llama-swappy's `monitor.logDir` logging is
+  configured — today's and this week's maxima. Per GPU it lists
+  temperatures (NVIDIA: one sensor; AMD: edge, junction and memory),
+  utilization, VRAM used (of total), power, fan rpm, commanded fan duty,
+  Δrpm (the fan-sweep witness), the fan switch count and spinning time over
+  the day/week windows (llama-swappy ≥ 1.14), and the core/memory clock
+  current/max pairs — the throttle witness. CPU, RAM and per-NVMe
+  temperature/throughput complete the table. Fields the platform or driver
+  does not provide are omitted.
+
+  Models the server has switched off (`enabled: false` in its config,
+  llama-swappy ≥ 1.15) are marked `✕ (disabled)` in `list` and are not
+  registered as Pi models — the server would refuse to load them with
+  403 anyway.
 
   `info` also reports the server's idle poweroff state — `disabled`,
   counting with a countdown, `waiting` (no model has been
@@ -47,8 +56,9 @@ provider:
   (requires llama-swappy ≥ 1.10; the line is omitted on older
   servers).
 
-  (Requires llama-swappy ≥ 1.4 for `unload`; `list` and `info` work on
-  1.2+.)
+  (Requires llama-swappy ≥ 1.4 for `unload`; the fan telemetry rows in
+  `monitor` need 1.14 and the disabled-model flag needs 1.15; `list` and
+  `info` work on 1.2+.)
 
 ## Multiple instances
 
