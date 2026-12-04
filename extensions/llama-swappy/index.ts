@@ -33,6 +33,7 @@ import { getApiProvider } from "@earendil-works/pi-ai/compat";
 import type {
   ExtensionAPI,
   ExtensionCommandContext,
+  ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import {
   PROVIDER_ID,
@@ -55,7 +56,9 @@ import {
   formatModelList,
   formatPoweroff,
   formatUptime,
+  pickThinkingLevel,
   toPiModels,
+  type SwappyInfo,
 } from "./catalog.ts";
 import { fetchSwappyMonitor, formatMonitorBlock } from "./monitor.ts";
 
@@ -143,7 +146,7 @@ async function unloadSwappy(
  * request-time auth.
  */
 async function resolveSwappyAuth(
-  ctx: ExtensionCommandContext,
+  ctx: ExtensionContext,
   providerId: string,
   instance: SwappyInstance | undefined,
 ): Promise<{ endpoint: string | undefined; apiKey: string | undefined }> {
@@ -209,7 +212,7 @@ function describeTarget(providerId: string): string {
 const USAGE = [
   "usage: /llama-swappy <subcommand>",
   "  providers — manage llama-swappy instances (add, delete, inspect)",
-  "  list      — show the model catalog (● = loaded, ✕ = disabled, vision = accepts images)",
+  "  list      — show the model catalog (● = loaded, ✕ = disabled, vision = accepts images, * = default effort)",
   "  info      — server version, loaded model, poweroff state, selected Pi model",
   "  monitor   — hardware status table: GPU, CPU, RAM, NVMe (llama-swappy ≥ 1.5)",
   "  unload    — unload the currently loaded model to free VRAM",
@@ -405,6 +408,57 @@ export default function (pi: ExtensionAPI) {
   for (const instance of extraInstances) {
     pi.registerProvider(createSwappyProvider(api, instance));
   }
+
+  // ------------------------------------------------------------------
+  // Model switching: keep the thinking level valid for the new model.
+  // ------------------------------------------------------------------
+
+  /** True when providerId belongs to this extension (main or an instance). */
+  function isSwappyProvider(providerId: string): boolean {
+    return providerId === PROVIDER_ID || instanceNameForProvider(providerId) !== undefined;
+  }
+
+  /**
+   * After a model switch, offer the thinking levels the new model's chat
+   * template accepts and apply its default effort. The catalog is
+   * refreshed first (network allowed) so caps the server reports —
+   * cached across its restarts — reach Pi's model object mid-session.
+   * Session restores keep the level recorded in the session and only
+   * get clamped when the model does not support the current level.
+   */
+  pi.on("model_select", async (event, ctx) => {
+    const providerId = event.model.provider;
+    if (!isSwappyProvider(providerId)) return;
+    const instance = extraInstances.find((i) => providerIdFor(i.name) === providerId);
+
+    try {
+      await ctx.modelRegistry.refresh({
+        providers: [providerId],
+        allowNetwork: true,
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+    } catch {
+      // Offline or busy: proceed with the catalog we already know.
+    }
+
+    const { endpoint, apiKey } = await resolveSwappyAuth(ctx, providerId, instance);
+    if (!endpoint) return;
+    let info: SwappyInfo;
+    try {
+      info = await fetchSwappyInfo(endpoint, apiKey, new AbortController().signal);
+    } catch {
+      return; // Server unreachable: leave the level untouched.
+    }
+    const entry = info.models?.find((m) => m.key === event.model.id);
+    if (!entry) return;
+
+    const level = pickThinkingLevel(
+      entry,
+      ctx.thinkingLevel ?? "off",
+      event.source !== "restore",
+    );
+    if (level) pi.setThinkingLevel(level);
+  });
 
   /** Register one extra instance provider, remember it, and fetch its catalog. */
   async function addInstance(

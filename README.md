@@ -14,12 +14,18 @@ provider:
   `pi update --models`) the provider fetches its model list and per-model
   settings (`contextSize`, `maxTokens`, `reasoning`) from the llama-swappy
   self-description endpoint `GET <endpoint>/llama-swappy/info`.
+- **Thinking levels that fit the model** — on every model switch the
+  extension applies the model's default thinking level (when the server
+  reports one) and only offers `/thinking` levels the model's chat
+  template actually accepts; unsupported levels are hidden and out-of-
+  range levels are clamped to the nearest supported one (requires
+  llama-swappy ≥ 1.16; see [Thinking levels](#thinking-levels)).
 - **Cost is zero** — models run locally.
 - **`/llama-swappy` command** — manage the server from the chat:
 
   ```
   /llama-swappy providers  # manage instances (add, delete, inspect)
-  /llama-swappy list       # model catalog (● = loaded, ✕ = disabled, vision = accepts images)
+  /llama-swappy list       # model catalog (● = loaded, ✕ = disabled, vision = accepts images, efforts = accepted thinking levels, * = default effort)
   /llama-swappy info       # server version, loaded model, poweroff state, selected Pi model
   /llama-swappy monitor    # hardware status: GPU, CPU, RAM, NVMe
   /llama-swappy unload     # unload the loaded model to free VRAM
@@ -57,8 +63,35 @@ provider:
   servers).
 
   (Requires llama-swappy ≥ 1.4 for `unload`; the fan telemetry rows in
-  `monitor` need 1.14 and the disabled-model flag needs 1.15; `list` and
-  `info` work on 1.2+.)
+  `monitor` need 1.14, the disabled-model flag 1.15 and the reasoning-
+  effort caps 1.16; `list` and `info` work on 1.2+.)
+
+## Thinking levels
+
+Different local models accept different reasoning-effort levels, and
+llama-server answers a request naming a level the chat template does not
+know with a 400. Recent llama.cpp builds report the template's accepted
+levels via their `/props` endpoint; llama-swappy probes it when a model
+loads, caches the result in the OS cache directory, and publishes it
+through `/llama-swappy/info` (`reasoningEffortLevels`,
+`reasoningEffortRejected`, `defaultReasoningEffort` — llama-swappy ≥
+1.16).
+
+The extension turns this into correct Pi behavior:
+
+- `/thinking` offers only the levels the current model supports; every
+  other level is hidden for it.
+- Switching models applies the model's **default effort** (its run
+  script's `--reasoning-effort` / `--chat-template-kwargs` value), so
+  the level matches what the model was tuned for. Resuming a session
+  keeps the level recorded in the session.
+- A level the new model does not support is clamped to the nearest
+  supported one (Pi's own rule: the next level up, or down if none is
+  higher).
+
+Engines without the `/props` capability report (older llama.cpp builds,
+Strata runners) and servers older than 1.16 simply get no caps: the
+extension leaves the thinking level as-is, exactly like before.
 
 ## Multiple instances
 
