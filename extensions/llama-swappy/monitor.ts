@@ -8,7 +8,8 @@
  * (stable `id`, AMD `fanPct` duty, `fanRpmDelta`, and the read-time
  * `fanDay`/`fanWeek` switch/spin statistics) appeared in llama-swappy 1.14.
  * The unified `disks` array (name + `kind` + temperature + throughput,
- * replacing `nvmes`) appeared in llama-swappy 1.17.
+ * replacing `nvmes`) appeared in llama-swappy 1.17. The CPU model name
+ * and the disk product model (`model`) appeared in llama-swappy 1.18.
  */
 import { MONITOR_PATH, controlUrl, requestSignal } from "./config.ts";
 
@@ -34,7 +35,9 @@ export interface MonitorGPU {
   memClkMaxMHz?: number;
 }
 
+/** CPU state. `name` is the processor model string (≥ 1.18). */
 export interface MonitorCPU {
+  name?: string;
   utilPct?: number;
   tempC?: number;
 }
@@ -47,11 +50,13 @@ export interface MonitorRAM {
 }
 
 /** One disk device. `kind` is the interface family: "nvme", "sata" or
- * "unknown" (≥ 1.17). `rotational` (HDD vs SSD) is reported where the
- * platform knows it. */
+ * "unknown" (≥ 1.17). `model` is the product name (≥ 1.18).
+ * `rotational` (HDD vs SSD) is reported where the platform knows it. */
 export interface MonitorDisk {
   name: string;
   kind: string;
+  /** Product model, e.g. "Samsung SSD 870 EVO 1TB" (≥ 1.18). */
+  model?: string;
   tempC?: number;
   rotational?: boolean;
   readBps?: number;
@@ -266,7 +271,12 @@ function cpuSection(samples: [MonitorCPU? , MonitorCPU?, MonitorCPU?, MonitorCPU
   };
   add("util", (c) => fmtPct(c?.utilPct));
   add("temp", (c) => fmtDeg(c?.tempC));
-  return rows.length > 0 ? { title: "CPU", rows } : undefined;
+  // The model name is a stable device property; it is only carried by
+  // the live sample, so take the first non-empty one across columns.
+  const name = [now, avg, day, week]
+    .map((c) => c?.name?.trim())
+    .find((n) => n !== undefined && n !== "");
+  return rows.length > 0 ? { title: name ? `CPU ${name}` : "CPU", rows } : undefined;
 }
 
 function ramSection(samples: [MonitorRAM?, MonitorRAM?, MonitorRAM?, MonitorRAM?]): Section | undefined {
@@ -316,7 +326,12 @@ function diskSections(
     add("temp", (d) => fmtDeg(d?.tempC));
     add("read (MB/s)", (d) => fmtMbps(d?.readBps));
     add("write (MB/s)", (d) => fmtMbps(d?.writeBps));
-    if (rows.length > 0) sections.push({ title: name, rows });
+    // The product model is a stable device property (carried by every
+    // sample that reported the disk); take the first non-empty one.
+    const model = cells
+      .map((d) => d?.model?.trim())
+      .find((m) => m !== undefined && m !== "");
+    if (rows.length > 0) sections.push({ title: model ? `${name} ${model}` : name, rows });
   }
   return sections;
 }
