@@ -214,7 +214,7 @@ const USAGE = [
   "  providers — manage llama-swappy instances (add, delete, inspect)",
   "  list      — show the model catalog (● = loaded, ✕ = disabled, vision = accepts images, * = default effort)",
   "  info      — server version, loaded model, poweroff state, selected Pi model",
-  "  monitor   — hardware status table: GPU, CPU, RAM, NVMe (llama-swappy ≥ 1.5)",
+  "  monitor   — hardware status table: GPU, CPU, RAM, disks (llama-swappy ≥ 1.5)",
   "  unload    — unload the currently loaded model to free VRAM",
   "",
   "With several instances configured, list/info/unload ask which server to",
@@ -226,7 +226,7 @@ const SUBCOMMANDS = [
   { value: "providers", label: "providers", description: "Manage llama-swappy instances" },
   { value: "list", label: "list", description: "Show the model catalog" },
   { value: "info", label: "info", description: "Server version, loaded model, poweroff, Pi's selection" },
-  { value: "monitor", label: "monitor", description: "Hardware status (GPU, CPU, RAM, NVMe)" },
+  { value: "monitor", label: "monitor", description: "Hardware status (GPU, CPU, RAM, disks)" },
   { value: "unload", label: "unload", description: "Unload the loaded model (free VRAM)" },
 ];
 

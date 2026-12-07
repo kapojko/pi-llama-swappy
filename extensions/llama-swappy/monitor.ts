@@ -7,6 +7,8 @@
  * or driver does not provide are omitted by the server. Fan telemetry
  * (stable `id`, AMD `fanPct` duty, `fanRpmDelta`, and the read-time
  * `fanDay`/`fanWeek` switch/spin statistics) appeared in llama-swappy 1.14.
+ * The unified `disks` array (name + `kind` + temperature + throughput,
+ * replacing `nvmes`) appeared in llama-swappy 1.17.
  */
 import { MONITOR_PATH, controlUrl, requestSignal } from "./config.ts";
 
@@ -44,9 +46,14 @@ export interface MonitorRAM {
   swapTotalMiB?: number;
 }
 
-export interface MonitorNVMe {
+/** One disk device. `kind` is the interface family: "nvme", "sata" or
+ * "unknown" (≥ 1.17). `rotational` (HDD vs SSD) is reported where the
+ * platform knows it. */
+export interface MonitorDisk {
   name: string;
+  kind: string;
   tempC?: number;
+  rotational?: boolean;
   readBps?: number;
   writeBps?: number;
 }
@@ -56,7 +63,7 @@ export interface MonitorSample {
   gpus?: MonitorGPU[];
   cpu?: MonitorCPU;
   ram?: MonitorRAM;
-  nvmes?: MonitorNVMe[];
+  disks?: MonitorDisk[];
   model?: string;
 }
 
@@ -285,27 +292,30 @@ function ramSection(samples: [MonitorRAM?, MonitorRAM?, MonitorRAM?, MonitorRAM?
   return rows.length > 0 ? { title: "RAM", rows } : undefined;
 }
 
-function nvmeSections(
+function diskSections(
   samples: [MonitorSample?, MonitorSample?, MonitorSample?, MonitorSample?],
 ): Section[] {
   const [now, avg, day, week] = samples;
   const names: string[] = [];
   for (const s of [now, avg, day, week]) {
-    for (const n of s?.nvmes ?? []) {
-      if (!names.includes(n.name)) names.push(n.name);
+    for (const d of s?.disks ?? []) {
+      if (!names.includes(d.name)) names.push(d.name);
     }
   }
   const sections: Section[] = [];
   for (const name of names) {
-    const cells = [now, avg, day, week].map((s) => s?.nvmes?.find((n) => n.name === name));
+    const cells = [now, avg, day, week].map((s) => s?.disks?.find((d) => d.name === name));
     const rows: MetricRow[] = [];
-    const add = (label: string, pick: (n: MonitorNVMe | undefined) => string | undefined) => {
-      const cs = cells.map((n) => pick(n));
+    const add = (label: string, pick: (d: MonitorDisk | undefined) => string | undefined) => {
+      const cs = cells.map((d) => pick(d));
       if (cs.some((v) => v !== undefined)) rows.push({ label, cells: cs });
     };
-    add("temp", (n) => fmtDeg(n?.tempC));
-    add("read (MB/s)", (n) => fmtMbps(n?.readBps));
-    add("write (MB/s)", (n) => fmtMbps(n?.writeBps));
+    // The kind and the rotational flag are stable device properties; the
+    // "now" column carries them.
+    add("type", (d) => (d?.kind === undefined ? undefined : d.kind === "unknown" ? d.kind : `${d.kind}${d.rotational === true ? " (hdd)" : d.rotational === false ? " (ssd)" : ""}`));
+    add("temp", (d) => fmtDeg(d?.tempC));
+    add("read (MB/s)", (d) => fmtMbps(d?.readBps));
+    add("write (MB/s)", (d) => fmtMbps(d?.writeBps));
     if (rows.length > 0) sections.push({ title: name, rows });
   }
   return sections;
@@ -381,7 +391,7 @@ export function formatMonitorBlock(status: MonitorStatus): string {
   ]);
   if (ram) sections.push(ram);
   sections.push(
-    ...nvmeSections([now, status.avgMinute, status.maxDay, status.maxWeek]),
+    ...diskSections([now, status.avgMinute, status.maxDay, status.maxWeek]),
   );
 
   const parts = [`model: ${now.model || "idle"}`];
