@@ -29,12 +29,23 @@ provider:
   /llama-swappy info       # server version, loaded model, poweroff state, selected Pi model
   /llama-swappy monitor    # hardware status: GPU, CPU, RAM, disks
   /llama-swappy unload     # unload the loaded model to free VRAM
+  /llama-swappy reset      # reset the idle poweroff countdown (llama-swappy ≥ 1.19)
   ```
 
   The subcommands hit `GET /llama-swappy/info`, `GET
-  /llama-swappy/monitor` and `POST /llama-swappy/unload` on the server
-  using the same credentials as model traffic. `unload` reports which
-  model was stopped, or that none was loaded.
+  /llama-swappy/monitor`, `POST /llama-swappy/unload` and `POST
+  /llama-swappy/reset` on the server using the same credentials as model
+  traffic. `unload` reports which model was stopped, or that none was
+  loaded.
+
+  `reset` returns the server's idle poweroff counter to the state it
+  has just after a startup: the countdown is cancelled and the counter
+  is disarmed — it arms again on the next model load and counts after
+  the next load+unload cycle — and a note or an error from a blocked or
+  failed poweroff is cleared (a `failed` counter recovers). It reports
+  the state before and after the reset; when the poweroff feature is
+  disabled in the server config it says so, and against a server older
+  than 1.19 it reports that the endpoint does not exist yet.
 
   `monitor` shows the server's hardware heartbeat as a table (requires
   llama-swappy ≥ 1.5, and a `monitor` section enabled in its config;
@@ -64,8 +75,8 @@ provider:
   servers).
 
   (Requires llama-swappy ≥ 1.4 for `unload`; the fan telemetry rows in
-  `monitor` need 1.14, the disabled-model flag 1.15 and the reasoning-
-  effort caps 1.16; `list` and `info` work on 1.2+.)
+  `monitor` need 1.14, the disabled-model flag 1.15, the reasoning-
+  effort caps 1.16 and `reset` 1.19; `list` and `info` work on 1.2+.)
 
 ## Thinking levels
 
@@ -110,8 +121,8 @@ time. The instance list is persisted in `~/.pi/agent/llama-swappy.json`
 (honors `PI_CODING_AGENT_DIR`); the main provider is implicit and cannot be
 deleted.
 
-With more than one instance configured, `list`, `info`, `monitor` and
-`unload` ask which
+With more than one instance configured, `list`, `info`, `monitor`,
+`unload` and `reset` ask which
 server to target (instance names plus `all`). You can also type the target
 directly — `/llama-swappy info local` — or `all` to aggregate over every
 instance. Deleting an instance does not remove its entry from Pi's

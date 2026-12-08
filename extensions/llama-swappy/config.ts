@@ -21,6 +21,7 @@ export const PROVIDER_ID = "llama-swappy";
 export const INFO_PATH = "/llama-swappy/info";
 export const UNLOAD_PATH = "/llama-swappy/unload";
 export const MONITOR_PATH = "/llama-swappy/monitor";
+export const RESET_PATH = "/llama-swappy/reset";
 
 /** Catalog/control URL: these endpoints live at the server root, not under /v1. */
 export function controlUrl(endpoint: string, path: string): string {

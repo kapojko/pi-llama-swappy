@@ -12,6 +12,7 @@
  * llama-swappy serves four roots:
  *   GET <base>/llama-swappy/info    — self-description (model catalog)
  *   POST <base>/llama-swappy/unload — unload the currently loaded model
+ *   POST <base>/llama-swappy/reset  — reset the idle poweroff counter (≥ 1.19)
  *   GET <base>/llama-swappy/monitor — optional hardware monitoring (≥ 1.5)
  *   <base>/v1/...                   — OpenAI-compatible chat completions proxy
  *
@@ -40,6 +41,7 @@ import {
   INFO_PATH,
   UNLOAD_PATH,
   MONITOR_PATH,
+  RESET_PATH,
   REQUEST_TIMEOUT_MS,
   configFilePath,
   controlUrl,
@@ -140,6 +142,46 @@ async function unloadSwappy(
 }
 
 /**
+ * Reset the idle poweroff counter on one instance
+ * (POST /llama-swappy/reset), returning a human-readable result line.
+ * The counter returns to the just-started state: countdown cancelled,
+ * disarmed (it arms again on the next model load+unload), note and
+ * error cleared — a failed counter recovers.
+ */
+async function resetSwappy(
+  endpoint: string,
+  apiKey: string | undefined,
+  signal: AbortSignal,
+): Promise<string> {
+  const url = controlUrl(endpoint, RESET_PATH);
+  const response = await fetch(url, {
+    method: "POST",
+    signal: requestSignal(signal),
+    headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : undefined,
+  });
+  if (response.status === 404) {
+    return "poweroff reset unavailable: server predates POST /llama-swappy/reset (needs llama-swappy ≥ 1.19).";
+  }
+  if (!response.ok) {
+    throw new Error(
+      `POST ${url} failed: ${response.status} ${response.statusText}`,
+    );
+  }
+  const data = (await response.json()) as {
+    enabled?: boolean;
+    previous?: string;
+    status?: string;
+  };
+  if (!data.enabled) {
+    return "poweroff reset: disabled in the server config.";
+  }
+  if (data.status === "initiated") {
+    return "poweroff reset: no-op — the poweroff was already initiated.";
+  }
+  return `poweroff reset (was ${data.previous ?? "?"}) — waiting; the countdown arms after the next model load+unload.`;
+}
+
+/**
  * Resolve the active endpoint and API key for command handlers through the
  * model registry, which re-runs the provider auth resolution (stored
  * credential first, then instance config / ambient env) exactly like
@@ -216,10 +258,11 @@ const USAGE = [
   "  info      — server version, loaded model, poweroff state, selected Pi model",
   "  monitor   — hardware status table: GPU, CPU, RAM, disks (llama-swappy ≥ 1.5)",
   "  unload    — unload the currently loaded model to free VRAM",
+  "  reset     — reset the idle poweroff countdown (llama-swappy ≥ 1.19)",
   "",
-  "With several instances configured, list/info/unload ask which server to",
-  "target (or accept a typed name: /llama-swappy info local, \"all\" for every",
-  "instance).",
+  "With several instances configured, list/info/monitor/unload/reset ask",
+  "which server to target (or accept a typed name: /llama-swappy info local,",
+  "\"all\" for every instance).",
 ].join("\n");
 
 const SUBCOMMANDS = [
@@ -228,10 +271,11 @@ const SUBCOMMANDS = [
   { value: "info", label: "info", description: "Server version, loaded model, poweroff, Pi's selection" },
   { value: "monitor", label: "monitor", description: "Hardware status (GPU, CPU, RAM, disks)" },
   { value: "unload", label: "unload", description: "Unload the loaded model (free VRAM)" },
+  { value: "reset", label: "reset", description: "Reset the idle poweroff countdown" },
 ];
 
 /** Subcommands that accept an instance target as second token. */
-const TARGETED_SUBCOMMANDS = new Set(["list", "info", "monitor", "unload"]);
+const TARGETED_SUBCOMMANDS = new Set(["list", "info", "monitor", "unload", "reset"]);
 
 interface SwappyTarget {
   /** "all" aggregates over every registered instance. */
@@ -681,7 +725,7 @@ export default function (pi: ExtensionAPI) {
   }
 
   // ------------------------------------------------------------------
-  // /llama-swappy <list|info|unload> [name|all]
+  // /llama-swappy <list|info|monitor|unload|reset> [name|all]
   // ------------------------------------------------------------------
 
   /** Format /llama-swappy info for one target. */
@@ -725,8 +769,18 @@ export default function (pi: ExtensionAPI) {
     return unloaded ? `${label}: unloaded ${unloaded}.` : `${label}: no model was loaded.`;
   }
 
+  /** Reset the idle poweroff counter on one target. */
+  async function resetFor(
+    target: SwappyTarget,
+    endpoint: string,
+    apiKey: string | undefined,
+  ): Promise<string> {
+    const line = await resetSwappy(endpoint, apiKey, new AbortController().signal);
+    return `${describeTarget(target.providerId)}: ${line}`;
+  }
+
   pi.registerCommand("llama-swappy", {
-    description: "Manage models on llama-swappy servers (providers, list, info, monitor, unload)",
+    description: "Manage models on llama-swappy servers (providers, list, info, monitor, unload, reset)",
     getArgumentCompletions: (argumentText) => {
       const text = argumentText.trimStart().toLowerCase();
       if (!text.includes(" ")) {
@@ -736,7 +790,7 @@ export default function (pi: ExtensionAPI) {
       // Second token: complete instance names (and "all") for targeted
       // subcommands. pi-tui replaces the whole argument text with item.value,
       // so the value repeats the subcommand.
-      const match = text.match(/^(list|info|monitor|unload)\s+(\S*)$/);
+      const match = text.match(/^(list|info|monitor|unload|reset)\s+(\S*)$/);
       if (!match) return null;
       const [, sub, namePrefix] = match;
       const names = [...allTargets().map((t) => t.name), "all"];
@@ -801,8 +855,10 @@ export default function (pi: ExtensionAPI) {
                 blocks.push(await infoFor(ctx, target, apiKey));
               } else if (sub === "monitor") {
                 blocks.push(await monitorFor(ctx, target, apiKey));
-              } else {
+              } else if (sub === "unload") {
                 blocks.push(await unloadFor(target, endpoint, apiKey));
+              } else {
+                blocks.push(await resetFor(target, endpoint, apiKey));
               }
             } catch (err) {
               blocks.push(`${describeTarget(target.providerId)}: ${errorMessage(err)}`);
